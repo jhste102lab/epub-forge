@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { type FontId, fontOption } from '../../core/fonts/catalog';
 import { uuid } from '../../core/id';
 import type { ReflowOptions } from '../../core/reflow/reflow';
@@ -23,17 +23,16 @@ export interface FailedBook {
   readonly message: string;
 }
 
-export interface ConversionProgress {
-  readonly done: number;
-  readonly total: number;
-}
+/** Per-Book conversion state; a Book with no entry is idle. */
+export type BookStatus = 'wait' | 'busy' | 'done';
 
 export interface BookConversion {
   /** A whole-batch conversion is running. */
   readonly busy: boolean;
   /** Id of the single Book being converted on its own, if any. */
   readonly activeId: string | null;
-  readonly progress: ConversionProgress | null;
+  /** Status by Book id. `done` is cleared whenever the shared settings change. */
+  readonly statuses: ReadonlyMap<string, BookStatus>;
   readonly failures: readonly FailedBook[];
   readonly convertOne: (draft: BookDraft) => Promise<void>;
   readonly convertAll: (drafts: readonly BookDraft[]) => Promise<void>;
@@ -48,8 +47,22 @@ export interface BookConversion {
 export function useBookConversion(settings: ConversionSettings): BookConversion {
   const [busy, setBusy] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [progress, setProgress] = useState<ConversionProgress | null>(null);
+  const [statuses, setStatuses] = useState<ReadonlyMap<string, BookStatus>>(new Map());
   const [failures, setFailures] = useState<readonly FailedBook[]>([]);
+
+  const setStatus = useCallback((id: string, status: BookStatus | null) => {
+    setStatuses((prev) => {
+      const next = new Map(prev);
+      if (status) next.set(id, status);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
+
+  // A finished EPUB no longer matches once the shared settings change.
+  useEffect(() => {
+    setStatuses((prev) => (prev.size === 0 ? prev : new Map()));
+  }, [settings.fontId, settings.reflow, settings.style]);
 
   const buildRequest = useCallback(
     async (draft: BookDraft): Promise<WorkerConvertOptions> => {
@@ -70,17 +83,20 @@ export function useBookConversion(settings: ConversionSettings): BookConversion 
   const convertOne = useCallback(
     async (draft: BookDraft) => {
       setActiveId(draft.id);
+      setStatus(draft.id, 'busy');
       try {
         const result = await getConversionApi().convert(draft.file, await buildRequest(draft));
         downloadBytes(result.bytes, result.fileName, EPUB_MIME);
+        setStatus(draft.id, 'done');
         setFailures((prev) => prev.filter((f) => f.sourceName !== draft.sourceName));
       } catch (error) {
+        setStatus(draft.id, null);
         setFailures([toFailure(draft, error)]);
       } finally {
         setActiveId(null);
       }
     },
-    [buildRequest],
+    [buildRequest, setStatus],
   );
 
   const convertAll = useCallback(
@@ -88,34 +104,35 @@ export function useBookConversion(settings: ConversionSettings): BookConversion 
       if (drafts.length === 0) return;
       setBusy(true);
       setFailures([]);
+      setStatuses(new Map(drafts.map((draft) => [draft.id, 'wait'])));
       const api = getConversionApi();
       const converted: EpubFile[] = [];
       const failed: FailedBook[] = [];
 
-      for (const [index, draft] of drafts.entries()) {
-        setProgress({ done: index, total: drafts.length });
+      for (const draft of drafts) {
+        setStatus(draft.id, 'busy');
         try {
           const result = await api.convert(draft.file, await buildRequest(draft));
           converted.push({ fileName: result.fileName, bytes: result.bytes });
+          setStatus(draft.id, 'done');
         } catch (error) {
           failed.push(toFailure(draft, error));
+          setStatus(draft.id, null);
         }
       }
 
-      setProgress({ done: drafts.length, total: drafts.length });
       if (converted.length > 0) {
         downloadBytes(zipBooks(converted), `epub-forge-${converted.length}.zip`, ZIP_MIME);
       }
       setFailures(failed);
-      setProgress(null);
       setBusy(false);
     },
-    [buildRequest],
+    [buildRequest, setStatus],
   );
 
   return useMemo(
-    () => ({ busy, activeId, progress, failures, convertOne, convertAll }),
-    [busy, activeId, progress, failures, convertOne, convertAll],
+    () => ({ busy, activeId, statuses, failures, convertOne, convertAll }),
+    [busy, activeId, statuses, failures, convertOne, convertAll],
   );
 }
 

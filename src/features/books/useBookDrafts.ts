@@ -11,7 +11,9 @@ export interface BookDrafts {
   readonly skipped: readonly string[];
   readonly addFiles: (input: readonly File[]) => Promise<void>;
   readonly patch: (id: string, changes: BookDraftPatch) => void;
+  /** Soft-remove: the Book stays listed (and keeps its Cover) until restored. */
   readonly remove: (id: string) => void;
+  readonly restore: (id: string) => void;
   readonly setCover: (id: string, file: File) => Promise<void>;
   readonly clearCover: (id: string) => void;
 }
@@ -36,6 +38,7 @@ export function useBookDrafts(): BookDrafts {
         tocTitle: '',
         author: '',
         cover: { kind: 'auto' },
+        removed: false,
       }),
     );
     setDrafts((prev) => [...prev, ...created]);
@@ -46,15 +49,11 @@ export function useBookDrafts(): BookDrafts {
     setDrafts((prev) => prev.map((draft) => (draft.id === id ? { ...draft, ...changes } : draft)));
   }, []);
 
-  const remove = useCallback((id: string) => {
-    setDrafts((prev) =>
-      prev.filter((draft) => {
-        if (draft.id !== id) return true;
-        revokeCover(draft.cover);
-        return false;
-      }),
-    );
-  }, []);
+  const remove = useCallback((id: string) => setDrafts((prev) => withRemoved(prev, id, true)), []);
+  const restore = useCallback(
+    (id: string) => setDrafts((prev) => withRemoved(prev, id, false)),
+    [],
+  );
 
   const setCover = useCallback(async (id: string, file: File) => {
     try {
@@ -86,9 +85,17 @@ export function useBookDrafts(): BookDrafts {
   }, []);
 
   return useMemo(
-    () => ({ drafts, skipped, addFiles, patch, remove, setCover, clearCover }),
-    [drafts, skipped, addFiles, patch, remove, setCover, clearCover],
+    () => ({ drafts, skipped, addFiles, patch, remove, restore, setCover, clearCover }),
+    [drafts, skipped, addFiles, patch, remove, restore, setCover, clearCover],
   );
+}
+
+function withRemoved(
+  drafts: readonly BookDraft[],
+  id: string,
+  removed: boolean,
+): readonly BookDraft[] {
+  return drafts.map((draft) => (draft.id === id ? { ...draft, removed } : draft));
 }
 
 function revokeCover(cover: DraftCover): void {

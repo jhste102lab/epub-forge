@@ -17,13 +17,12 @@ test('happy path: drop .txt file → download valid EPUB', async ({ page }) => {
   try {
     await page.goto('/');
 
-    // Set the hidden file input inside .dropzone.
-    const fileInput = page.locator('.dropzone input[type="file"]');
-    await fileInput.setInputFiles(txtPath);
+    // Set the hidden intake file input.
+    await page.locator('input.intake-input').setInputFiles(txtPath);
 
     // A Book row appears for the dropped file; its per-Book download button
     // (language-agnostic selector) converts that Book and downloads on click.
-    const downloadButton = page.locator('.book-row__actions .button:not(.button--ghost)').first();
+    const downloadButton = page.locator('.card .get').first();
     await expect(downloadButton).toBeVisible({ timeout: 30_000 });
 
     // Capture the download triggered by clicking the button.
@@ -65,7 +64,48 @@ test('happy path: drop .txt file → download valid EPUB', async ({ page }) => {
         resolve();
       });
     });
+    // The button morphs to its finished state once the EPUB is saved.
+    await expect(downloadButton).toHaveAttribute('data-s', 'done');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('soft-removed books are left out of the batch ZIP and can be restored', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('input.intake-input').setInputFiles(
+    ['one', 'two', 'three'].map((name) => ({
+      name: `${name}.txt`,
+      mimeType: 'text/plain',
+      buffer: Buffer.from(`${name} book.`),
+    })),
+  );
+  const rows = page.locator('.card');
+  await expect(rows).toHaveCount(3);
+
+  const second = rows.nth(1);
+  await second.locator('.card__toggle').click();
+  await second.locator('.js-remove').click();
+  await expect(second).toHaveClass(/is-removed/);
+  await expect(second.locator('.card__undo')).toBeFocused();
+  await expect(page.locator('.list-head h2')).toContainText('2');
+
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.locator('.batch .js-all').click(),
+  ]);
+  expect(download.suggestedFilename()).toBe('epub-forge-2.zip');
+  const zipPath = await download.path();
+  const names = await new Promise<string[]>((resolve, reject) => {
+    unzip(new Uint8Array(fs.readFileSync(zipPath)), (err, entries) =>
+      err ? reject(err) : resolve(Object.keys(entries).sort()),
+    );
+  });
+  expect(names).toEqual(['one.epub', 'three.epub']);
+  await expect(rows.nth(0).locator('.get')).toHaveAttribute('data-s', 'done');
+  await expect(second.locator('.get')).not.toHaveAttribute('data-s', 'done');
+
+  await second.locator('.card__undo').click();
+  await expect(second).not.toHaveClass(/is-removed/);
+  await expect(page.locator('.list-head h2')).toContainText('3');
 });

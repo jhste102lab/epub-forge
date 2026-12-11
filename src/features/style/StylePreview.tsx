@@ -1,48 +1,87 @@
-import type { CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { FontId } from '../../core/fonts/catalog';
+import { reflow, type ReflowOptions } from '../../core/reflow/reflow';
 import type { Style } from '../../core/types';
 
 interface StylePreviewProps {
   readonly style: Style;
   readonly fontId: FontId;
+  readonly reflow: ReflowOptions;
+  /** Title of the first Book in the batch, shown in the caption. */
+  readonly bookTitle: string;
 }
 
+const FADE_MS = 120;
+const reducedMotion = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 /**
- * Live preview of how a Book will read under the current Style. Mirrors the
- * EPUB CSS (font, size, line height, margins, paragraph spacing, indent) and
- * shows the selected font's name and size so the user can judge readability.
+ * Live preview of how a Book will read under the current Style and Reflow: a
+ * hard-wrapped sample is reflowed with the real settings. Numeric values
+ * interpolate in CSS; font family and paragraph structure cannot, so they crossfade.
  */
-export function StylePreview({ style, fontId }: StylePreviewProps): JSX.Element {
+export function StylePreview({
+  style,
+  fontId,
+  reflow: reflowOptions,
+  bookTitle,
+}: StylePreviewProps): JSX.Element {
   const { t } = useTranslation();
-  const paragraphs = t('preview.sample', { returnObjects: true }) as string[];
+  // Joined to a string so the memo key is stable across renders.
+  const sample = (t('preview.lines', { returnObjects: true }) as string[]).join('\n');
+  const paragraphs = useMemo(
+    () => reflow(sample, reflowOptions).filter((p) => p.length > 0),
+    [sample, reflowOptions],
+  );
+  const target = useMemo(
+    () => ({ fontFamily: style.fontFamily, paragraphs }),
+    [style.fontFamily, paragraphs],
+  );
+  const [shown, setShown] = useState(target);
+  const [fading, setFading] = useState(false);
+  const first = useRef(true);
 
-  const pageStyle: CSSProperties = {
-    fontFamily: style.fontFamily,
-    fontSize: `${style.fontSizePx}px`,
-    lineHeight: style.lineHeight,
-    paddingLeft: `${style.marginLeftEm}em`,
-    paddingRight: `${style.marginRightEm}em`,
-  };
-  const paragraphStyle: CSSProperties = {
-    margin: `${style.paragraphSpacingTopEm}em 0 ${style.paragraphSpacingBottomEm}em 0`,
-    textIndent: `${style.indentEm}em`,
-  };
+  useEffect(() => {
+    if (first.current || reducedMotion()) {
+      first.current = false;
+      setShown(target);
+      return;
+    }
+    setFading(true);
+    const timer = window.setTimeout(() => {
+      setShown(target);
+      setFading(false);
+    }, FADE_MS);
+    return () => window.clearTimeout(timer);
+  }, [target]);
 
-  const caption = t('preview.caption', { font: t(`fonts.${fontId}`), size: style.fontSizePx });
+  const vars = {
+    '--ff': shown.fontFamily,
+    '--fs': `${style.fontSizePx}px`,
+    '--lh': style.lineHeight,
+    '--ml': style.marginLeftEm,
+    '--mr2': style.marginRightEm,
+    '--st': style.paragraphSpacingTopEm,
+    '--sb': style.paragraphSpacingBottomEm,
+    '--ind': style.indentEm,
+  } as CSSProperties;
+
   return (
-    <section className="group">
-      <h2 className="group__title">{t('preview.title')}</h2>
-      <div className="preview card" aria-label={t('preview.title')}>
-        <p className="preview__caption">{caption}</p>
-        <div className="preview__page" style={pageStyle}>
-          {paragraphs.map((text, index) => (
-            <p key={index} style={paragraphStyle}>
+    <figure className="pv">
+      <div className="pv__page" role="img" aria-label={t('preview.title')}>
+        <div className={`pv__inner${fading ? ' is-fading' : ''}`} style={vars}>
+          <h3 className="pv__h">{t('preview.heading')}</h3>
+          {shown.paragraphs.map((text, index) => (
+            <p key={index} className="pv__p">
               {text}
             </p>
           ))}
         </div>
       </div>
-    </section>
+      <figcaption className="pv__cap">
+        <span>{bookTitle}</span>
+        <span>{t('preview.caption', { font: t(`fonts.${fontId}`), size: style.fontSizePx })}</span>
+      </figcaption>
+    </figure>
   );
 }

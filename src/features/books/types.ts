@@ -21,6 +21,8 @@ export interface BookDraft {
   readonly author: string;
   readonly cover: DraftCover;
   readonly coverError?: string | undefined;
+  /** Soft-removed: kept in place (undoable) but excluded from counts and conversion. */
+  readonly removed: boolean;
 }
 
 /** Editable text fields of a BookDraft. */
