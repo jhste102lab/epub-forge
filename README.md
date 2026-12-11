@@ -11,11 +11,12 @@ Repository: https://github.com/jhste102lab/epub-forge
 
 - Convert `.txt`, `.docx`, `.hwpx`, best-effort `.hwp`, and `.zip` bundles.
 - One input document or one image-only ZIP becomes one EPUB book; multiple ZIPs stay separate.
-- Edit each book's title, author, and cover. Choose a cover file, drop it on the thumbnail, or use the Clipboard button or Cmd/Ctrl+V on the thumbnail to paste an image.
+- Edit each book's title, author, and cover. Tap the cover to choose a file, paste from the clipboard, or remove it; you can also drop an image on the cover or press Cmd/Ctrl+V on it.
 - Apply batch-wide typography: font, size, margins, paragraph spacing, line height, indent, and reflow rules.
 - Rejoin hard-wrapped lines into readable paragraphs while preserving blank lines.
 - Embed a subset of the selected bundled font so the EPUB renders consistently on reader devices.
-- Download one EPUB at a time or download the whole batch as a ZIP.
+- Download one EPUB at a time or download the whole batch as a ZIP. Removed books can be restored and are left out of the ZIP.
+- Separate layouts for desktop and mobile.
 - Use the UI in English, Korean, Simplified Chinese, or Japanese.
 - Light and dark themes.
 
@@ -27,7 +28,7 @@ ZIPs containing supported documents retain the existing one-document-per-book be
 
 ## Privacy
 
-All parsing, cover handling, font processing, and EPUB generation run in the browser. The app is hosted as a static site and does not provide accounts, storage, analytics, or server-side conversion.
+All parsing, cover handling, font processing, and EPUB generation run in the browser. The app is hosted as a static site and does not provide accounts, storage, analytics, or server-side conversion. The interface loads its display fonts from Google Fonts and jsDelivr; your documents are never sent anywhere.
 
 ## Bundled fonts
 
